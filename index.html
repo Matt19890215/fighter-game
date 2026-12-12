@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>戰機射擊大作戰｜20關魔王版</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101827;color:#fff;font-family:Arial,"Noto Sans TC",sans-serif}
+.wrap{width:min(100%,520px);margin:auto;padding:10px}h1{text-align:center;font-size:22px;margin:8px 0 10px}
+.hud{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;background:#1d2c43;border-radius:10px;padding:10px;font-size:14px}
+.stage{position:relative;margin-top:8px;border:2px solid #526780;border-radius:12px;overflow:hidden;background:#06152b}
+canvas{display:block;width:100%;height:auto;aspect-ratio:420/620;touch-action:none}
+.stage .overlay{position:absolute!important;inset:0!important;z-index:50!important;display:flex!important;align-items:center;justify-content:center;padding:18px;background:rgba(2,8,23,.88);text-align:center;visibility:visible!important;opacity:1!important}
+.panel{max-width:340px;background:#192c46;border:1px solid #66809e;border-radius:16px;padding:20px}
+.panel.victory{position:relative;overflow:hidden;border:2px solid #ffd45a;box-shadow:0 0 28px rgba(255,205,65,.35);animation:victoryPop .55s ease-out}
+.panel.victory h2{color:#ffdf70;font-size:25px;text-shadow:0 2px 12px rgba(255,190,50,.35)}
+.panel.victory .trophy{font-size:48px;display:block;margin-bottom:8px;animation:trophyBounce 1s ease-in-out infinite}
+.panel.victory .final-score{font-size:20px;font-weight:bold;color:#ffe58a}
+.panel.victory .victory-note{color:#fff;font-size:15px}
+@keyframes victoryPop{from{transform:scale(.72);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes trophyBounce{0%,100%{transform:translateY(0) rotate(-5deg)}50%{transform:translateY(-8px) rotate(5deg)}}
+.victory-confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.victory-confetti i{position:absolute;top:-18px;width:8px;height:13px;border-radius:2px;animation:confettiFall 2.8s linear infinite}
+.victory-confetti i:nth-child(1){left:8%;background:#ff5252}
+.victory-confetti i:nth-child(2){left:22%;background:#ffd740;animation-delay:.4s}
+.victory-confetti i:nth-child(3){left:38%;background:#40c4ff;animation-delay:.8s}
+.victory-confetti i:nth-child(4){left:55%;background:#69f0ae;animation-delay:.2s}
+.victory-confetti i:nth-child(5){left:72%;background:#e040fb;animation-delay:.6s}
+.victory-confetti i:nth-child(6){left:90%;background:#ffab40;animation-delay:1s}
+@keyframes confettiFall{0%{transform:translateY(-15px) rotate(0);opacity:1}100%{transform:translateY(340px) rotate(540deg);opacity:0}}
+
+.panel h2{margin:0 0 10px}.panel p{font-size:14px;line-height:1.65;color:#d2dfef}
+.wrap button{display:inline-block!important;visibility:visible!important;opacity:1!important;border:0;border-radius:10px;padding:12px 18px;background:#16a3e8;color:#fff;font-size:16px;font-weight:bold;line-height:1.4;cursor:pointer;touch-action:manipulation}
+.controls{display:flex;justify-content:center;gap:7px;flex-wrap:wrap;padding:10px 0}.controls button{min-width:62px}.fire{background:#e34e55;min-width:95px!important}
+.hint{text-align:center;color:#b7c6da;font-size:12px;line-height:1.6}
+</style></head>
+<body><div class="wrap">
+<h1>✈️ 戰機射擊大作戰</h1>
+<div class="hud"><span id="lives">生命：❤️❤️❤️❤️❤️</span><span id="level">關卡：1 / 20</span><span id="score">分數：0</span><span id="power">攻擊：Lv.1</span></div>
+<div class="stage"><canvas id="game" width="420" height="620"></canvas>
+<div class="overlay" id="overlay" style="display:flex!important;visibility:visible!important;"><div class="panel">
+<h2 id="ovTitle">✈️ 20 關魔王挑戰</h2>
+<p id="ovText">駕駛藍色我方戰機，擊敗敵機完成 20 關！<br>第 5、10、15、20 關會出現強力魔王。<br>打敗敵機有機會取得 ❤️ 生命補品或 ⚡ 攻擊補品。<br><br>鍵盤：方向鍵移動、空白鍵射擊<br>手機：使用下方觸控按鈕。</p>
+<button id="startBtn" type="button" style="display:inline-block!important;visibility:visible!important;background:#16a3e8;color:#fff;padding:14px 26px;font-size:18px;">▶ 開始遊戲</button></div></div></div>
+<div class="controls">
+<button id="left">◀ 左</button><button id="up">▲ 上</button><button id="down">▼ 下</button><button id="right">右 ▶</button><button class="fire" id="fire">🔥 射擊</button>
+</div>
+<div class="hint">每關擊敗 5 架一般敵機即可進入下一階段；第 5、10、15、20 關還必須擊敗魔王才能通關。</div>
+</div>
+<script>
+(()=>{
+const c=document.getElementById('game'),g=c.getContext('2d'),$=id=>document.getElementById(id);
+const W=420,H=620,bossLevels=[5,10,15,20];
+let running=false,score=0,lives=5,level=1,power=1,kills=0,quota=5;
+let player={x:210,y:535,inv:0},shots=[],enemyShots=[],enemies=[],items=[],particles=[],boss=null;
+let keys={},touch={},spawnTick=0,shotTick=0,last=0,raf=0,phase='normal',panelAction='start';
+const rand=(a,b)=>a+Math.random()*(b-a);
+const isBossLevel=()=>bossLevels.includes(level);
+function hud(){
+ $('lives').textContent='生命：'+('❤️'.repeat(lives))+('♡'.repeat(5-lives));
+ $('level').textContent=`關卡：${level} / 20`;
+ $('score').textContent='分數：'+score;
+ $('power').textContent='攻擊：Lv.'+power;
+}
+function reset(){
+ score=0;lives=5;level=1;power=1;kills=0;quota=5;
+ player={x:210,y:535,inv:0};shots=[];enemyShots=[];enemies=[];items=[];particles=[];boss=null;
+ spawnTick=40;shotTick=0;phase='normal';hud();
+}
+function panel(title,msg,button,action='start'){
+ running=false;cancelAnimationFrame(raf);panelAction=action;
+ $('ovTitle').parentElement.classList.remove('victory');
+ $('ovTitle').textContent=title;$('ovText').innerHTML=msg;$('startBtn').textContent=button;$('overlay').style.setProperty('display','flex','important');
+}
+function start(){reset();$('overlay').style.setProperty('display','none','important');running=true;last=performance.now();raf=requestAnimationFrame(loop)}
+function burst(x,y,color){for(let i=0;i<10;i++)particles.push({x,y,vx:rand(-2.5,2.5),vy:rand(-2.5,2.5),life:25,color})}
+function fire(){
+ if(!running||shotTick>0)return;
+ const offsets=power>=4?[-18,-9,0,9,18]:power===3?[-12,0,12]:power===2?[-7,7]:[0];
+ offsets.forEach(dx=>shots.push({x:player.x+dx,y:player.y-22,vy:10}));
+ shotTick=power>=3?8:power===2?11:14;
+}
+function spawnEnemy(){
+ const hp=1+Math.floor((level-1)/5);
+ enemies.push({x:rand(28,392),y:-30,w:34,h:30,hp,max:hp,speed:rand(1.1,1.8)+level*.09,phase:rand(0,6.2),fire:rand(100,170)});
+}
+function drawPlayer(){
+ g.save();g.translate(player.x,player.y);
+ if(player.inv>0&&Math.floor(player.inv/5)%2===0)g.globalAlpha=.3;
+ g.fillStyle='#168cff';g.beginPath();g.moveTo(0,-27);g.lineTo(-10,-3);g.lineTo(-21,15);g.lineTo(-7,11);g.lineTo(0,20);g.lineTo(7,11);g.lineTo(21,15);g.lineTo(10,-3);g.closePath();g.fill();
+ g.fillStyle='#b8efff';g.beginPath();g.ellipse(0,-5,5,11,0,0,Math.PI*2);g.fill();
+ g.fillStyle='#ffcf4a';g.fillRect(-5,15,3,8);g.fillRect(2,15,3,8);g.restore();
+}
+function drawEnemy(e){
+ g.save();g.translate(e.x,e.y);g.fillStyle='#ed5365';g.beginPath();g.moveTo(0,19);g.lineTo(-12,1);g.lineTo(-26,-12);g.lineTo(-9,-9);g.lineTo(0,-17);g.lineTo(9,-9);g.lineTo(26,-12);g.lineTo(12,1);g.closePath();g.fill();
+ g.fillStyle='#fff';g.fillRect(-3,-7,6,6);g.fillStyle='#23334a';g.fillRect(-e.w/2,e.h/2+5,e.w,4);g.fillStyle='#67e58b';g.fillRect(-e.w/2,e.h/2+5,e.w*e.hp/e.max,4);g.restore();
+}
+function spawnBoss(){
+ const hp=35+level*9;
+ boss={x:210,y:95,w:100,h:74,hp,max:hp,dir:1,fire:50,phase:0};phase='boss';
+}
+function drawBoss(){
+ if(!boss)return;
+ g.save();g.translate(boss.x,boss.y);
+ g.fillStyle='#8c45d9';g.beginPath();g.moveTo(0,-42);g.lineTo(-55,18);g.lineTo(-35,38);g.lineTo(35,38);g.lineTo(55,18);g.closePath();g.fill();
+ g.fillStyle='#d6a5ff';g.fillRect(-14,-10,28,13);g.fillStyle='#ff525e';g.fillRect(-45,22,90,6);
+ g.restore();
+ g.fillStyle='#25334c';g.fillRect(45,14,330,9);g.fillStyle='#ff525e';g.fillRect(45,14,330*(boss.hp/boss.max),9);
+ g.fillStyle='#fff';g.font='12px Arial';g.textAlign='center';g.fillText('魔王 HP '+Math.max(0,boss.hp)+' / '+boss.max,210,10);
+}
+function drop(x,y){
+ if(Math.random()<.3)items.push({x,y,type:Math.random()<.5?'life':'power',vy:1.7});
+}
+function damagePlayer(){
+ if(player.inv>0)return;
+ lives--;player.inv=105;burst(player.x,player.y,'#65dfff');hud();
+ if(lives<=0)panel('戰機墜毀！',`最終分數：${score}<br>抵達第 ${level} 關，再挑戰一次！`,'重新開始');
+}
+function nextLevel(){
+ if(level>=20){
+  panel('🏆 全破大成功！',`<span class="trophy">🏆</span><span class="victory-note">恭喜你擊敗最後魔王，完成全部 20 關！</span><br><br><span class="final-score">最終分數：${score} 分</span><br><br>你是真正的王牌飛行員！<div class="victory-confetti"><i></i><i></i><i></i><i></i><i></i><i></i></div>`,'重新開始','replay');
+  $('ovTitle').parentElement.classList.add('victory');
+  return;
+}
+ const finished=level;level++;kills=0;quota=5;enemies=[];enemyShots=[];shots=[];items=[];boss=null;phase='normal';spawnTick=55;hud();
+ panel(`🎉 第 ${finished} 關完成！`,`準備進入第 ${level} 關。${isBossLevel()?'<br><b>注意：本關有強力魔王！</b>':''}`,`進入第 ${level} 關`,'next');
+}
+function loop(t){
+ if(!running)return;const dt=Math.min((t-last)/16.67||1,2);last=t;g.clearRect(0,0,W,H);
+ // 星空
+ g.fillStyle='#fff';for(let i=0;i<70;i++){let x=i*73%W,y=(i*131+t*.035)%H;g.globalAlpha=.2+(i%4)*.14;g.fillRect(x,y,2,2)}g.globalAlpha=1;
+ let dx=(keys.ArrowRight||keys.d||touch.right?1:0)-(keys.ArrowLeft||keys.a||touch.left?1:0);
+ let dy=(keys.ArrowDown||keys.s||touch.down?1:0)-(keys.ArrowUp||keys.w||touch.up?1:0);
+ player.x=Math.max(22,Math.min(W-22,player.x+dx*4.5*dt));player.y=Math.max(55,Math.min(H-35,player.y+dy*4.5*dt));
+ if(keys[' ']||touch.fire)fire();shotTick=Math.max(0,shotTick-dt);if(player.inv>0)player.inv-=dt;
+ shots=shots.filter(b=>b.y>-20);shots.forEach(b=>{b.y-=b.vy*dt;g.fillStyle='#7af4ff';g.fillRect(b.x-2,b.y-9,4,13)});
+ if(phase==='normal'){
+  spawnTick-=dt;if(spawnTick<=0&&kills<quota){spawnEnemy();spawnTick=Math.max(24,72-level*1.8)}
+ }
+ for(let i=enemies.length-1;i>=0;i--){
+  let e=enemies[i];e.y+=e.speed*dt;e.x+=Math.sin(t*.0015+e.phase)*.7*dt;e.fire-=dt;
+  if(e.fire<=0){enemyShots.push({x:e.x,y:e.y+15,vy:2.2+level*.08,dx:0});e.fire=rand(110,170)-level}
+  drawEnemy(e);
+  let killed=false;
+  for(let j=shots.length-1;j>=0;j--){let b=shots[j];if(Math.abs(b.x-e.x)<20&&Math.abs(b.y-e.y)<19){shots.splice(j,1);e.hp--;burst(b.x,b.y,'#ffe27a');if(e.hp<=0){burst(e.x,e.y,'#ff6878');drop(e.x,e.y);enemies.splice(i,1);score+=10;kills++;hud();killed=true}break}}
+  if(killed)continue;
+  if(Math.abs(e.x-player.x)<24&&Math.abs(e.y-player.y)<27){enemies.splice(i,1);damagePlayer();continue}
+  if(e.y>H+25){enemies.splice(i,1);damagePlayer()}
+ }
+ // 普通敵機清完後：一般關直接過關；每 5 關召喚魔王
+ if(phase==='normal'&&kills>=quota&&enemies.length===0){
+  if(isBossLevel())spawnBoss();else{nextLevel();return}
+ }
+ if(boss){
+  boss.x+=boss.dir*(1.25+level*.04)*dt;if(boss.x>W-60||boss.x<60)boss.dir*=-1;
+  boss.fire-=dt;if(boss.fire<=0){
+   [-1,0,1].forEach(d=>enemyShots.push({x:boss.x+d*24,y:boss.y+28,vy:2.5+level*.08,dx:d*.75}));
+   boss.fire=Math.max(30,62-level);
+  }
+  drawBoss();
+  for(let j=shots.length-1;j>=0;j--){let b=shots[j];if(Math.abs(b.x-boss.x)<52&&Math.abs(b.y-boss.y)<42){shots.splice(j,1);boss.hp--;burst(b.x,b.y,'#e1a0ff');if(boss.hp<=0){burst(boss.x,boss.y,'#d18aff');score+=200;drop(boss.x,boss.y);boss=null;hud();nextLevel();return}}}
+  if(Math.abs(boss.x-player.x)<53&&Math.abs(boss.y-player.y)<45)damagePlayer();
+ }
+ enemyShots=enemyShots.filter(b=>b.y<H+20);
+ enemyShots.forEach(b=>{b.y+=b.vy*dt;b.x+=(b.dx||0)*dt;g.fillStyle='#ff9b42';g.beginPath();g.arc(b.x,b.y,4,0,7);g.fill();if(Math.abs(b.x-player.x)<14&&Math.abs(b.y-player.y)<18){b.y=H+30;damagePlayer()}});
+ for(let i=items.length-1;i>=0;i--){
+  let it=items[i];it.y+=it.vy*dt;g.font='24px Arial';g.textAlign='center';g.fillText(it.type==='life'?'❤️':'⚡',it.x,it.y);
+  if(Math.abs(it.x-player.x)<25&&Math.abs(it.y-player.y)<27){if(it.type==='life')lives=Math.min(5,lives+1);else power=Math.min(5,power+1);items.splice(i,1);hud();burst(it.x,it.y,'#8dffbd')}
+ }
+ particles=particles.filter(p=>p.life>0);particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;g.globalAlpha=Math.max(0,p.life/25);g.fillStyle=p.color;g.fillRect(p.x,p.y,4,4)});g.globalAlpha=1;
+ drawPlayer();g.fillStyle='#d9eaff';g.font='12px Arial';g.textAlign='left';g.fillText(phase==='boss'?'魔王戰！':'擊落敵機：'+kills+'/'+quota,10,18);
+ raf=requestAnimationFrame(loop);
+}
+$('startBtn').addEventListener('click',()=>{if(panelAction==='next'){$('overlay').style.setProperty('display','none','important');running=true;last=performance.now();raf=requestAnimationFrame(loop)}else{start()}});
+document.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key))e.preventDefault();keys[e.key]=true});
+document.addEventListener('keyup',e=>keys[e.key]=false);
+function hold(id,k){const b=$(id);b.addEventListener('pointerdown',e=>{e.preventDefault();touch[k]=true;b.setPointerCapture(e.pointerId)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,()=>touch[k]=false))}
+hold('left','left');hold('right','right');hold('up','up');hold('down','down');hold('fire','fire');
+c.addEventListener('pointerdown',e=>{if(!running)return;const r=c.getBoundingClientRect();player.x=(e.clientX-r.left)/r.width*W;player.y=(e.clientY-r.top)/r.height*H});
+hud();
+ $('overlay').style.setProperty('display','flex','important');
+})();
+</script></body></html>
